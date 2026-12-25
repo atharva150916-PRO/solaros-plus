@@ -1,0 +1,5 @@
+PRoot upstream: https://github.com/proot-me/PRoot.git
+Commit: 25dc6a3134891f98a79f57ce1c2c1b23ff15cad1
+Build-only native tool; it is not part of the OS root filesystem.
+This revision translates modern faccessat2 checks correctly under QEMU user emulation.
+Build: make -C src loader.elf build.h; make -C src proot

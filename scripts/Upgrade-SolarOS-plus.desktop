@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Upgrade to SolarOS+
+Comment=Verify and install the bundled SolarOS+ desktop upgrade
+Icon=system-software-update
+Terminal=false
+Categories=System;
+Exec=/usr/bin/python3 -I -c "import os,pathlib,sys,urllib.parse; u=urllib.parse.urlsplit(sys.argv[1]); p=pathlib.Path(urllib.parse.unquote(u.path) if u.scheme == 'file' else sys.argv[1]).resolve().parent / 'upgrade-solaros-plus'; os.execv('/usr/bin/x-terminal-emulator', ['x-terminal-emulator', '-T', 'SolarOS+ upgrade', '-e', '/usr/bin/python3', '-I', str(p), '--interactive'])" %k

@@ -1,0 +1,74 @@
+SolarOS+ 0.2.3 Pro+ — installed-system desktop update
+=================================================
+
+This repair is a full solaros-desktop component package, version
+0.2.3+pro1, for an installed SolarOS+ 0.2.3 system on AMD64 or ARM64.
+The desktop identifies the updated release as SolarOS+ 0.2.3 Pro+; the numeric
+Linux VERSION_ID remains 0.2.3 for compatibility.
+It does not repartition or format the system disk or install a new OS.
+The original published 0.2.3 ISO and update files remain separate artifacts.
+
+Apply the repair using Settings
+-------------------------------
+1. Download SolarOS-plus-0.2.3-Pro+-desktop-update.zip from the SolarOS website and extract
+   the whole ZIP into a normal folder. Keep these files together:
+
+       solaros-desktop_0.2.3+pro1_all.deb
+       solaros-desktop_0.2.3+pro1_all.deb.sha256
+
+2. Save your work. Open Settings > Updates > SolarOS Updater.
+3. Choose "Install a local SolarOS+ package…" and select the Pro+ .deb.
+   Its companion checksum is selected automatically when beside the package.
+4. Read the package trust prompt, approve administrator authorization, and
+   wait for "SolarOS+ patch installed". Keep the Updater open while it runs.
+5. Restart after success, or sign out and sign in again. The installer does
+   not restart LightDM or close your current desktop session during the update.
+
+Obtain the ZIP and checksum from a publisher you trust. A matching SHA-256
+checks file integrity; it does not independently establish publisher identity.
+The Updater refuses downgrades and repeat installation of the same version.
+Internet access may be needed to refresh signed Debian package indexes or
+obtain missing dependencies, even when the desktop package is a local file.
+
+Repairs included
+----------------
+* File Agent Trash discovery skips protected system mounts and inaccessible
+  optional mounted-volume Trash directories. Errors in your own home Trash
+  still appear, and ownership, symlink and deletion checks remain enabled.
+* Stock LightDM greeter selections are migrated so the SolarOS sign-in screen
+  can be the effective selection after restart/sign-out. That screen includes
+  "Forgot Password?" below "Sign in". Recovery needs a previously configured
+  recovery key or security answers, or eligible one-time legacy recovery.
+* Settings > Accounts > "Change profile picture…" prepares the account image
+  for the desktop and sign-in screen. The repair is intended to support login
+  pictures without making a private home directory publicly accessible.
+* Settings > Accounts keeps "+ Add account" visible outside the scrolling
+  area. The new-account form includes a picture and recovery setup or warned
+  opt-out, verified with the current administrator password.
+* Automatic stock ClamAV signature jobs are disabled in favor of on-demand
+  downloads. USB Manager shows live download output and can cancel its own
+  download. Quick scan skips archives; Full scan inspects them. The initial
+  signature load can still take time. Quick format recreates the filesystem;
+  Full format overwrites the selected volume with zeros first. A scan
+  requires downloaded definitions and readable files on an eligible volume.
+  Formatting requires explicit confirmation and removes the selected volume's
+  files. Cancel availability depends on the active operation; a destructive
+  format cannot be safely stopped once the filesystem operation has begun.
+
+These instructions target the installed 0.2.3 desktop. Do not apply this
+component patch to a live ISO session and expect it to persist after restart.
+Older releases should use their matching documented upgrade path first.
+
+Verification and limits
+-----------------------
+Packaging verifies the original immutable 0.2.3 component, freezes the source
+inputs, checks the new package metadata and repair payloads, and verifies both
+the ZIP contents and checksum companions. Packaging never installs anything
+on the build host. The source fingerprint is part of its build report.
+
+Read the website's matching Pro+ test results before relying on a particular
+login, recovery, scan, format, installer or hardware behavior. This README is
+not evidence that those operations have been tested on your machine. The
+repair does not convert security questions into disk-encryption recovery.
+Automatic login can still skip the sign-in screen; the live ISO normally uses
+automatic login. Keep a separate copy of your recovery key and important files.

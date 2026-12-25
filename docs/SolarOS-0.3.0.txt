@@ -1,0 +1,43 @@
+SolarOS+ 0.3.0   /   Desktop update 0.3.0-3   /   AMD64 and ARM64
+
+For an installed Debian 13 based SolarOS+ 0.2.3 Pro+ or earlier revision of
+0.3.0. Back up personal files first. This changes the desktop for all users.
+Use an internet connection to obtain signed Debian dependencies. Install
+only from a trusted source. A checksum can detect damage during transfer.
+
+1. Close SolarOS Updater and extract this entire ZIP into one new folder.
+2. Open Terminal in the extracted folder containing the .deb file.
+3. Run the following command as your normal desktop user.
+
+   sh Install-SolarOS.sh
+
+4. Read the proposed changes before confirming. The script will stop if
+   dpkg reports an unfinished installation. Check /var/log/apt/term.log if
+   a prior update failed. Restart after the installer confirms success.
+
+Older SolarOS+ versions can fail on APT 3 when installing a local DEB with
+the no-download option. This installer uses the regular APT installation
+path. The new updater retains checksum verification, a second dependency
+plan check and the prohibition on package removals.
+
+Find your tools
+
+• In File Agent or System Monitor open Storage to check usage. Read-only
+  mounting needs system authorization. Unmounted filesystems have unknown
+  free space. Health checks use SMART where available and inspect supported
+  offline partitions without repairs. Back up first. For file scans, update
+  ClamAV definitions through USB Manager and mount the volume.
+• In Apps, open System Logs to filter and export diagnostic events.
+  Review the export for personal information before sharing it.
+• In Software Center choose Enable .exe App Support to install Wine.
+  Compatibility depends on architecture. Wine does not translate x86 to Arm.
+  Double-click native AppImages in File Agent to integrate them into Apps.
+  Only launch software you trust. It can read your files.
+• Right-click a file in File Agent to share it via QR code. To receive a
+  file from your phone, use the folder context menu. The five-minute link
+  uses unencrypted HTTP. Use a private, trusted Wi-Fi network only.
+• In Settings open Comfort for Night Light, an offline sunset schedule,
+  Turbo Mode and keyboard shortcuts. Gamma changes depend on X11 driver
+  support. Turbo Mode affects all accounts and tunes swap only with zRAM.
+• In Apps open Solar Cleaner. Review every selection, especially orphaned
+  packages. Deleted items bypass Trash.

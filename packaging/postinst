@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    configure)
+        for originos_update_dir in /var/lib/originos-updates /var/lib/originos-updates/private /var/lib/originos-updates/prepared; do
+            if [ -L "$originos_update_dir" ]; then
+                echo "Refusing a symlinked update directory: $originos_update_dir" >&2
+                exit 1
+            fi
+        done
+        install -d -m 0755 /var/lib/originos-updates
+        install -d -m 0700 /var/lib/originos-updates/private /var/lib/originos-updates/prepared
+        # Capture the authentic old release before replacing its metadata.
+        # This is a no-op in image builds, live sessions and fresh installs.
+        /usr/lib/originos/solaros-accounts-migrate "${2:-}"
+        # This helper seeds missing defaults and migrates only stock release
+        # metadata. It preserves existing preferences and customized hostnames.
+        /usr/lib/originos/solaros-system-defaults /
+        if [ "${ORIGINOS_IMAGE_BUILD:-}" = 1 ] && [ "$(id -u)" = 0 ]; then
+            exit 0
+        fi
+        # Export existing private-home portraits as their own users, then
+        # cache validated PNGs where the unprivileged login screen can read.
+        /usr/lib/solaros-plus/solaros-profile-helper --migrate-existing
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+            /usr/lib/originos/solaros-clamav-refresh
+            /usr/lib/originos/solaros-clock-sync || true
+            systemctl start zramswap.service || true
+            /usr/lib/originos/solaros-audio-refresh-users || true
+        fi
+        # Update our changed boot assets only when this is the selected theme.
+        # Retain an administrator's choice of a different Plymouth theme.
+        if [ "$(plymouth-set-default-theme 2>/dev/null || true)" = originos ]; then
+            update-initramfs -u -k all
+        fi
+        if [ -f /boot/grub/grub.cfg ] && command -v update-grub >/dev/null 2>&1; then
+            update-grub
+        fi
+        ;;
+esac
+exit 0

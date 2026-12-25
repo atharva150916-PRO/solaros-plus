@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    remove|purge)
+        if [ "${ORIGINOS_IMAGE_BUILD:-}" != 1 ] && [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        fi
+        ;;
+esac
+exit 0

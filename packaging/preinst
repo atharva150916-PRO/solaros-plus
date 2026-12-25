@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+is_debian_solaros_installation() {
+    # The released 0.2.0 ISO retained Debian's os-release. Require its actual
+    # installed package and existing desktop payload, never just its hostname.
+    [ -x /usr/bin/originos-session ] &&
+        [ -x /usr/lib/solaros-plus/solaros-patches-helper ] &&
+        [ -r /usr/lib/originos/originos/__init__.py ] &&
+        [ -r /usr/share/xsessions/originos.desktop ] || return 1
+    grep -Eq '^Exec=/usr/bin/originos-session[[:space:]]*$' /usr/share/xsessions/originos.desktop || return 1
+    grep -Eq '^DesktopNames=SolarOS;?[[:space:]]*$' /usr/share/xsessions/originos.desktop || return 1
+    solaros_record=$(dpkg-query -W -f='${db:Status-Status} ${Version}' solaros-desktop 2>/dev/null) || return 1
+    case "$solaros_record" in
+        'installed '*) solaros_version=${solaros_record#installed } ;;
+        'half-installed '*)
+            # dpkg changes the OLD package to half-installed before invoking
+            # the new preinst. Admit only that exact documented upgrade case.
+            solaros_version=${solaros_record#half-installed }
+            [ "${1:-}" = upgrade ] && [ "${2:-}" = "$solaros_version" ] || return 1
+            ;;
+        *) return 1 ;;
+    esac
+    dpkg --compare-versions "$solaros_version" ge 0.2.0
+}
+
+case "${1:-}" in
+    install|upgrade)
+        if [ "${ORIGINOS_IMAGE_BUILD:-}" = 1 ] && [ "$(id -u)" = 0 ]; then
+            exit 0
+        fi
+        ID= VERSION_ID=
+        [ -r /etc/os-release ] && . /etc/os-release
+        case "$ID" in
+            solaros) ;;
+            debian)
+                if ! is_debian_solaros_installation "$@"; then
+                    echo 'Debian release metadata is accepted only for an installed SolarOS+ desktop with its original session files.' >&2
+                    exit 1
+                fi
+                ;;
+            originos)
+                if ! dpkg --compare-versions "${VERSION_ID:-0}" ge 0.1.1; then
+                    echo 'This SolarOS update requires installed OriginOS 0.1.1 or later.' >&2
+                    exit 1
+                fi
+                ;;
+            *)
+                echo 'This component package requires an installed SolarOS or OriginOS system.' >&2
+                exit 1
+                ;;
+        esac
+        case " $(cat /proc/cmdline 2>/dev/null || true) " in
+            *" boot=live "*)
+                echo 'Install SolarOS to disk before installing this component update.' >&2
+                exit 1
+                ;;
+        esac
+        if [ -d /run/live/medium ] || [ -d /lib/live/mount/medium ]; then
+            echo 'This component update cannot persist in a live ISO session.' >&2
+            exit 1
+        fi
+        ;;
+esac
+exit 0

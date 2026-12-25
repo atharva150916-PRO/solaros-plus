@@ -1,0 +1,106 @@
+SolarOS+ 0.2.3 — desktop, package manager and recovery update
+==========================================================
+
+This desktop component update supports installed SolarOS/OriginOS 0.1.1+
+systems with Debian AMD64 or ARM64 dependencies. It does not repartition
+disks, format your system drive, or replace the bootloader. Save your work
+and back up important files before installing. ISO downloads are a separate
+release, with AMD64 published first.
+
+Installing the update
+---------------------
+Extract the ZIP into a normal folder. Keep every .deb beside its matching
+.deb.sha256. Obtain the whole archive from a publisher you trust: a checksum
+checks file integrity, not the publisher's identity.
+
+SolarOS+ 0.2.1 or 0.2.2, or a system already using the corrected Updater:
+1. Open Settings > Updates > SolarOS Updater.
+2. Choose "Install a local SolarOS+ package…" and select
+   solaros-desktop_0.2.3_all.deb.
+3. Approve the trusted package, wait for success, then restart.
+
+SolarOS+ 0.2.0, including installations that still report ID=debian:
+1. Install solaros-desktop_0.2.0+updater3_all.deb using the same button first.
+2. Close and reopen Updater so it starts the corrected backend.
+3. Install solaros-desktop_0.2.3_all.deb, wait for success, then restart.
+
+The updater3 bridge keeps the exact released 0.2.0 desktop and hard
+dependencies. It replaces only the feature-update backend payload and package
+admission script; it does not itself provide the full 0.2.3 desktop.
+
+For older OriginOS/SolarOS installations without SolarOS Updater, use the
+separate SolarOS-plus-0.2.3-upgrade.zip. Extract it and open
+Upgrade-SolarOS-plus.desktop, or run this from its extracted directory:
+
+    python3 ./upgrade-solaros-plus --interactive
+
+The full update requires internet access, enough free storage, working signed
+Debian repositories, and administrator authorization. It refuses live ISO
+sessions, reinstalls and downgrades. It also refuses unexpected removals;
+replacing the exact legacy originos-desktop component is supported.
+
+What changes
+------------
+* Both update paths accept Debian Trixie's valid APT dependency-plan
+  annotations, fixing the "unreadable update plan" error without accepting
+  arbitrary package-manager output.
+* Software Center browses and searches the actual available native Debian
+  package catalogue, with descriptions, versions, installed status, bounded
+  pages, and reviewed install/remove plans. Counts come from your configured
+  authenticated Debian sources; the collection includes tools and libraries
+  as well as graphical applications. Featured apps and optional user Flatpak
+  installation remain available.
+* Empty or stale Software Center indexes refresh in the background through
+  the administrator-authorized helper. System and desktop packages cannot
+  be removed through its beginner interface.
+* File Agent gains Trash browsing, restore, individual permanent deletion,
+  Empty Trash confirmation, and available-storage information.
+* USB Manager can detect and open eligible removable USB volumes, scan
+  readable files with ClamAV, and format a selected volume as FAT32 or exFAT
+  after explicit confirmation. Download/update virus definitions before
+  scanning. A scan detects known threats within its stated limits; it does
+  not establish that every file is safe. Formatting permanently removes the
+  selected volume's files and is not a secure wipe.
+* Picom is treated as the session compositor rather than an application
+  launcher that appears to do nothing.
+* Accounts settings provide profile pictures, additional local accounts,
+  recovery keys and security questions. Recovery changes require the current
+  password or an existing recovery method; password reset requires a recovery
+  key or the configured answers. Keys are displayed once: store them safely.
+* A SolarOS installer wizard before Calamares collects recovery preferences,
+  profile pictures and additional accounts. Calamares applies the prepared
+  account information after creating the primary user.
+
+Recovery and one-time legacy login
+---------------------------------
+Forgot Password on the SolarOS login screen offers configured recovery.
+Eligible accounts migrated from an older installed desktop may use the
+clearly warned one-time emergency login. This intentionally lets a person at
+the physical computer unlock that eligible account without its old password.
+The entitlement is consumed when issued, even if abandoned, and is unavailable
+for fresh accounts, configured recovery, explicit opt-out, or an already-used
+grant. It never bypasses disk encryption.
+
+After upgrading, configure recovery or explicitly choose "I don't want to
+enter a recovery key or security questions" and confirm the warning. Declining
+means SolarOS cannot recover that account through these methods. SolarOS's
+desktop shutdown/restart buttons request this choice while enrollment is
+pending; this is not an operating-system-wide power-off restriction.
+
+Existing fixes remain included: SolarOS release-identity repair, discovery of
+newly installed application launchers, automatic user audio startup, time sync,
+themes, icons, archive utilities, system monitor and hardware controls.
+
+Update availability and limits
+-----------------------------
+Debian security/package updates use the configured signed Debian repositories.
+SolarOS desktop feature updates use a separately configured publisher channel
+or a trusted local package plus checksum. No public automatic feature-update
+feed is provisioned by this archive; an unconfigured updater says so.
+
+No package installation can guarantee rollback after a failed maintainer
+script. Keep the installer open while it runs and read reported errors.
+Hardware, boot, installer and firmware behavior still depend on the machine.
+Do not erase a disk or partition containing an operating system you want to
+keep. This component archive is not evidence that a particular ISO booted or
+that a dual-boot installation has been tested on your hardware.

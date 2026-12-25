@@ -1,0 +1,50 @@
+SolarOS+ 0.2.2 — upgrade admission and application-menu fixes
+===========================================================
+
+Use these packages on an installed SolarOS+ AMD64 or ARM64 system.
+No new ISO, repartitioning or manual /etc/os-release edit is required.
+
+If you already installed SolarOS+ 0.2.1:
+1. Extract this ZIP and keep each .deb beside its .deb.sha256 file.
+2. Open Settings > Updates > SolarOS Updater.
+3. Choose "Install a local SolarOS+ package…", select
+   solaros-desktop_0.2.2_all.deb and approve the trusted package.
+4. Wait for success, then restart the desktop or computer.
+
+If you still have SolarOS+ 0.2.0 (including systems reporting ID=debian):
+1. Extract this ZIP into a normal folder.
+2. Use the same Updater local-package button to install
+   solaros-desktop_0.2.0+updater2_all.deb first.
+3. Close and reopen Updater, then install solaros-desktop_0.2.2_all.deb.
+4. Wait for success, save your work and restart.
+
+Do not use the older updater1 bridge for the Debian-ID installation bug.
+The updater finds the matching checksum beside the selected .deb. Internet
+access and working signed Debian repositories are required for the full update.
+If you are already on updater1, install updater2 before the full update when
+your operating-system metadata still reports Debian.
+
+What changes
+------------
+* Upgrade scripts recognize an existing SolarOS+ 0.2.0 installation even when
+  its old ISO left ID=debian. Recognition checks the installed desktop package
+  and SolarOS session files. Plain Debian installations remain unsupported.
+* The full update repairs genuine SolarOS release metadata to ID=solaros,
+  ID_LIKE=debian and version 0.2.2. Custom hostnames and personal files remain.
+* Apps discovers standard desktop launchers installed by APT and Flatpak,
+  including VLC. Reopen Apps after installing software to refresh its list.
+* Carries forward the 0.2.1 APT parser, hostname resolution, automatic time-sync
+  support and verified dependency-download fixes.
+
+The bridge deliberately keeps the 0.2.0 desktop payload and hard dependencies,
+replacing its updater backend and package admission script. Close and reopen
+Updater after the bridge so the new helper handles the full package.
+
+The local-package button works without a public SolarOS release feed. No public
+automatic SolarOS+ update channel is configured. The SHA256 files check file
+integrity; obtain this whole release from a publisher you trust.
+
+If the clock is already years out of date, correct it before downloading new
+Debian dependencies: HTTPS and signed repository date checks remain enabled.
+An enabled NTP provider can synchronize subsequent network-connected starts.
+Existing alternative NTP providers, masks and deliberate disablement are kept.

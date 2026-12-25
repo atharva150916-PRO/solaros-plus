@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    remove|deconfigure)
+        if [ -L /system-update ] && [ "$(readlink /system-update)" = /var/lib/originos-updates/prepared ]; then
+            rm -f /system-update
+        fi
+        if [ "${ORIGINOS_IMAGE_BUILD:-}" != 1 ] && [ -d /run/systemd/system ]; then
+            systemctl stop originos-update-check.service originos-update-download.service || true
+        fi
+        ;;
+esac
+exit 0

@@ -1,0 +1,328 @@
+#!/usr/bin/python3 -I
+"""Explicit upgrade to SolarOS+ 0.2.3; no partitioning or ISO operations."""
+import argparse
+import contextlib
+from dataclasses import dataclass
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import shlex
+import stat
+import subprocess
+import sys
+import tempfile
+
+VERSION = "0.2.3"
+PACKAGE = "solaros-desktop"
+FILENAME = "solaros-desktop_0.2.3_all.deb"
+MAX_PACKAGE = 512 * 1024 * 1024
+VERSION_RE = r"[0-9][A-Za-z0-9.+:~\-]{0,127}"
+APT_PACKAGE_RE = r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?"
+# Successful APT dependency plans include temporary broken-package summaries.
+APT_BROKEN_RE = (r"(?:[ \t]+\[(?:[ \t]*" + APT_PACKAGE_RE
+                 + r"(?:[ \t]+" + APT_PACKAGE_RE + r")*)?[ \t]*\])?")
+APT_INSTALL = re.compile(
+    r"Inst (" + APT_PACKAGE_RE + r") (?:\[(" + VERSION_RE + r")\] )?"
+    r"\((" + VERSION_RE + r") [^()\[\]\r\n]+ \[([a-z0-9][a-z0-9-]{0,31})\]\)"
+    + APT_BROKEN_RE + r"[ \t]*\Z")
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C", "LC_ALL": "C",
+       "DEBIAN_FRONTEND": "noninteractive", "UCF_FORCE_CONFFOLD": "1", "NEEDRESTART_MODE": "a"}
+APT_OPTIONS = ["-o", "APT::Color=false", "-o", "Dpkg::Progress-Fancy=false",
+               "-o", "Acquire::Retries=2", "-o", "Acquire::AllowInsecureRepositories=false",
+               "-o", "Acquire::AllowDowngradeToInsecureRepositories=false", "-o", "APT::Get::AllowUnauthenticated=false",
+               "-o", "APT::Get::allow-Downgrades=false", "-o", "APT::Get::allow-Remove-Essential=false",
+               "-o", "DPkg::Lock::Timeout=60", "-o", "Dpkg::Options::=--force-confold"]
+
+
+class UpgradeError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Runtime:
+    os_release: Path = Path("/etc/os-release")
+    cmdline: Path = Path("/proc/cmdline")
+    live_dirs: tuple = (Path("/run/live/medium"), Path("/lib/live/mount/medium"))
+    temporary: Path = Path("/var/tmp")
+    lock: Path = Path("/run/lock/solaros-plus-upgrade.lock")
+    session: Path = Path("/usr/bin/originos-session")
+    patches_helper: Path = Path("/usr/lib/solaros-plus/solaros-patches-helper")
+    desktop_module: Path = Path("/usr/lib/originos/originos/__init__.py")
+    session_entry: Path = Path("/usr/share/xsessions/originos.desktop")
+
+
+def checksum(raw, filename):
+    try:
+        lines = raw.decode("ascii").strip().splitlines()
+    except UnicodeError:
+        raise UpgradeError("The companion checksum is not ASCII text.") from None
+    if len(raw) > 4096 or len(lines) != 1:
+        raise UpgradeError("The companion checksum must contain exactly one SHA256 entry.")
+    match = re.fullmatch(r"([0-9a-fA-F]{64})(?: [ *](.+))?", lines[0])
+    if not match or (match[2] is not None and match[2] != filename):
+        raise UpgradeError("The companion SHA256 entry does not match the package filename.")
+    return match[1].lower()
+
+
+class Installer:
+    """Runtime/runner injection supports tests; it is never exposed by the CLI."""
+    def __init__(self, *, runtime=None, runner=None, owner_uid=0, emit=print):
+        self.runtime = runtime or Runtime()
+        self.runner = runner or subprocess.run
+        self.owner_uid = owner_uid
+        self.emit = emit
+
+    def run(self, command, *, capture=True, allow_failure=False):
+        try:
+            result = self.runner(command, cwd="/", env=ENV, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE if capture else None,
+                                 stderr=subprocess.PIPE if capture else None,
+                                 text=True, check=False, **({"timeout": 120} if capture else {}))
+        except (OSError, subprocess.SubprocessError):
+            raise UpgradeError("A required package-manager command could not run.") from None
+        if result.returncode and not allow_failure:
+            raise UpgradeError("A package-manager check failed. Review the message above before retrying.")
+        return result
+
+    def compare(self, first, relation, second):
+        result = self.run(["/usr/bin/dpkg", "--compare-versions", first, relation, second], allow_failure=True)
+        if result.returncode not in (0, 1):
+            raise UpgradeError("The installed package version could not be compared safely.")
+        return result.returncode == 0
+
+    def installed_version(self, package):
+        result = self.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\\n${Version}\\n", package], allow_failure=True)
+        fields = (result.stdout or "").strip().splitlines()
+        if result.returncode or not fields or fields[0] != "installed":
+            return None
+        if len(fields) != 2 or not re.fullmatch(VERSION_RE, fields[1]):
+            raise UpgradeError("The installed desktop package has invalid version metadata.")
+        return fields[1]
+
+    def has_debian_solaros_desktop(self, modern):
+        # SolarOS+ 0.2.0 images retained Debian's os-release. Admit that known
+        # image only when its installed package and branded session agree;
+        # neither Debian's version nor a hostname establishes SolarOS identity.
+        if modern is None or not self.compare(modern, "ge", "0.2.0"):
+            return False
+        try:
+            for path in (self.runtime.session, self.runtime.patches_helper):
+                if not path.is_file() or not os.access(path, os.X_OK):
+                    return False
+            if not self.runtime.desktop_module.is_file():
+                return False
+            with self.runtime.desktop_module.open("rb") as module:
+                module.read(1)
+            if not self.runtime.session_entry.is_file():
+                return False
+            entry = self.runtime.session_entry.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return False
+        return (re.search(r"^Exec=/usr/bin/originos-session$", entry, re.M) is not None
+                and re.search(r"^DesktopNames=SolarOS;?$", entry, re.M) is not None)
+
+    def validate_system(self):
+        if any(path.exists() for path in self.runtime.live_dirs):
+            raise UpgradeError("Install SolarOS to disk first. This upgrade cannot run in a live ISO session.")
+        if "boot=live" in self.runtime.cmdline.read_text().split():
+            raise UpgradeError("This upgrade cannot run in a live ISO session.")
+        release = {}
+        for line in self.runtime.os_release.read_text().splitlines():
+            if "=" not in line or line.lstrip().startswith("#"):
+                continue
+            key, value = line.split("=", 1)
+            try:
+                words = shlex.split(value, comments=True, posix=True)
+            except ValueError:
+                raise UpgradeError("The operating-system release metadata is invalid.") from None
+            if len(words) == 1:
+                release[key] = words[0]
+        operating_system = release.get("ID")
+        if operating_system not in {"solaros", "originos", "debian"}:
+            raise UpgradeError("This installer requires an installed SolarOS or legacy OriginOS system.")
+        if operating_system != "debian":
+            system_version = release.get("VERSION_ID", "")
+            if not re.fullmatch(VERSION_RE, system_version) or not self.compare(system_version, "ge", "0.1.1"):
+                raise UpgradeError("SolarOS or OriginOS 0.1.1 or later must already be installed.")
+        architecture = self.run(["/usr/bin/dpkg", "--print-architecture"]).stdout.strip()
+        if architecture not in {"amd64", "arm64"}:
+            raise UpgradeError("This component upgrade supports AMD64 and ARM64 Debian systems only.")
+        modern = self.installed_version(PACKAGE)
+        legacy = self.installed_version("originos-desktop")
+        if operating_system == "debian" and not self.has_debian_solaros_desktop(modern):
+            raise UpgradeError("This installer requires an installed SolarOS or legacy OriginOS system. Plain Debian is not supported.")
+        current = modern or legacy
+        if (current is None or not self.compare(current, "ge", "0.1.1")
+                or not self.compare(VERSION, "gt", current)):
+            raise UpgradeError("An installed desktop version from 0.1.1 up to, but not including, 0.2.3 is required. Downgrades and reinstalls are refused.")
+        return modern, legacy
+
+    @contextlib.contextmanager
+    def locked(self):
+        fd = os.open(self.runtime.lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != self.owner_uid
+                    or info.st_mode & 0o077 or info.st_nlink != 1):
+                raise UpgradeError("The upgrade lock has unsafe ownership or permissions.")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise UpgradeError("Another SolarOS+ upgrade is already running.") from None
+            yield
+        finally:
+            os.close(fd)
+
+    def _open_input(self, path, caller_uid, limit):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        source = os.fdopen(fd, "rb")
+        info = os.fstat(source.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid not in {0, caller_uid}
+                or not 0 < info.st_size <= limit):
+            source.close()
+            raise UpgradeError("The package and checksum must be regular files owned by you or root, within the size limit.")
+        return source, info
+
+    def copy_verified(self, source, target, caller_uid):
+        companion = source.with_name(source.name + ".sha256")
+        stream, _ = self._open_input(companion, caller_uid, 4096)
+        with stream:
+            expected = checksum(stream.read(4097), source.name)
+        stream, info = self._open_input(source, caller_uid, MAX_PACKAGE)
+        digest = hashlib.sha256()
+        count = 0
+        with stream, target.open("xb") as output:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                count += len(chunk)
+                if count > MAX_PACKAGE:
+                    raise UpgradeError("The package exceeds the allowed size.")
+                digest.update(chunk)
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        target.chmod(0o600)
+        if count != info.st_size or digest.hexdigest() != expected:
+            raise UpgradeError("The package SHA256 does not match its companion. No system packages were changed.")
+        for field, expected_value in (("Package", PACKAGE), ("Version", VERSION), ("Architecture", "all")):
+            actual = self.run(["/usr/bin/dpkg-deb", "--field", str(target), field]).stdout.strip()
+            if actual != expected_value:
+                raise UpgradeError("This installer accepts only solaros-desktop 0.2.3, Architecture: all.")
+
+    def validate_plan(self, output, legacy):
+        removals = []
+        target_seen = False
+        seen = set()
+        remv = re.compile(r"Remv originos-desktop \[(" + VERSION_RE + r")\]"
+                          + APT_BROKEN_RE + r"[ \t]*\Z")
+        for line in output.splitlines():
+            if line.startswith(("Remv ", "Purg ")):
+                match = remv.fullmatch(line)
+                if not legacy or not match or match[1] != legacy:
+                    raise UpgradeError("The upgrade would remove an unexpected package. Nothing was installed.")
+                removals.append("originos-desktop")
+            elif line.startswith("Inst "):
+                match = APT_INSTALL.fullmatch(line)
+                if not match:
+                    raise UpgradeError("APT returned an unreadable installation plan. Nothing was installed.")
+                package, old, new, architecture = match.groups()
+                identity = (package.split(":", 1)[0], architecture)
+                if identity in seen:
+                    raise UpgradeError("APT returned duplicate installation actions. Nothing was installed.")
+                seen.add(identity)
+                if old and not self.compare(new, "ge", old):
+                    raise UpgradeError("The upgrade would downgrade an installed package. Nothing was installed.")
+                if package.split(":", 1)[0] == PACKAGE:
+                    if target_seen or new != VERSION:
+                        raise UpgradeError("APT selected an unexpected SolarOS+ package version.")
+                    target_seen = True
+        if not target_seen or len(removals) > 1:
+            raise UpgradeError("APT did not produce the expected SolarOS+ upgrade plan.")
+        return bool(removals)
+
+    def install(self, source, *, caller_uid):
+        with self.locked():
+            _, legacy = self.validate_system()
+            # Fixed sticky system directory; ignore caller-controlled TMPDIR.
+            temporary_info = self.runtime.temporary.lstat()
+            if (not stat.S_ISDIR(temporary_info.st_mode) or temporary_info.st_uid != self.owner_uid
+                    or (temporary_info.st_mode & 0o022 and not temporary_info.st_mode & stat.S_ISVTX)):
+                raise UpgradeError("The temporary package storage directory is unsafe.")
+            with tempfile.TemporaryDirectory(prefix="solaros-plus-upgrade-", dir=self.runtime.temporary) as work:
+                package = Path(work) / FILENAME
+                self.emit("Verifying the supplied SolarOS+ package and companion SHA256…")
+                self.copy_verified(Path(source), package, caller_uid)
+                self.emit("Refreshing signed Debian package indexes and downloading required dependencies…")
+                update = self.run(["/usr/bin/apt-get"] + APT_OPTIONS + ["-o", "APT::Update::Error-Mode=any", "update"], capture=False, allow_failure=True)
+                if update.returncode:
+                    raise UpgradeError("APT could not refresh all signed package indexes. Check your connection and configured Debian repositories, then retry.")
+                base = ["/usr/bin/apt-get"] + APT_OPTIONS
+                # Only the known legacy package rename may require removal.
+                simulation = self.run(base + ["--simulate"] + ([] if legacy else ["--no-remove"]) + ["install", str(package)], allow_failure=True)
+                if simulation.returncode:
+                    raise UpgradeError("APT could not resolve a safe upgrade. Check your repositories and available disk space.")
+                replaces_legacy = self.validate_plan(simulation.stdout, legacy)
+                if replaces_legacy:
+                    self.emit("Replacing the legacy originos-desktop package with solaros-desktop; no other package removal is allowed by the reviewed plan.")
+                self.emit("Installing SolarOS+ 0.2.3. Keep this terminal open until completion…")
+                result = self.run(base + ["--yes"] + ([] if replaces_legacy else ["--no-remove"]) + ["install", str(package)], capture=False, allow_failure=True)
+                if result.returncode:
+                    raise UpgradeError("APT could not complete the upgrade. Some packages may be partially installed. Review /var/log/apt/term.log and repair the package state before retrying.")
+                if self.installed_version(PACKAGE) != VERSION:
+                    raise UpgradeError("APT returned without installing the expected desktop version. Review the package-manager logs.")
+                self.emit("SolarOS+ 0.2.3 installed. Save your work and restart to load the desktop and audio changes.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Upgrade an installed SolarOS 0.1.1+ desktop to SolarOS+ 0.2.3")
+    parser.add_argument("package", nargs="?", type=Path, help="optional package path; default is the adjacent bundled DEB")
+    parser.add_argument("--interactive", action="store_true", help="keep a launcher's terminal open after completion")
+    args = parser.parse_args(argv)
+    script = Path(__file__).resolve()
+    package = (args.package or script.parent / FILENAME).absolute()
+    if os.geteuid() != 0:
+        command = ["/usr/bin/pkexec", "/usr/bin/python3", "-I", str(script), str(package)]
+        if args.interactive:
+            command.append("--interactive")
+        try:
+            os.execv(command[0], command)
+        except OSError:
+            print("Administrator authorization could not start. Run this installer from a SolarOS terminal with PolicyKit available.", file=sys.stderr)
+            return 1
+    result = 0
+    # Terminal output is informational; losing the terminal must not unwind APT.
+    output_attached = True
+    def emit(message):
+        nonlocal output_attached
+        if output_attached:
+            try:
+                print(message, flush=True)
+            except (BrokenPipeError, ConnectionResetError):
+                output_attached = False
+                try:
+                    null_fd = os.open(os.devnull, os.O_WRONLY)
+                    try:
+                        os.dup2(null_fd, sys.stdout.fileno())
+                    finally:
+                        os.close(null_fd)
+                except (AttributeError, OSError, ValueError):
+                    pass
+    try:
+        caller_uid = int(os.environ.get("PKEXEC_UID", "0"))
+        if caller_uid < 0:
+            raise ValueError()
+        Installer(emit=emit).install(package, caller_uid=caller_uid)
+    except (UpgradeError, OSError, ValueError) as error:
+        emit("Upgrade stopped: " + (str(error) if isinstance(error, UpgradeError) else "A required file or invoking-user identity could not be read safely."))
+        result = 1
+    if args.interactive and sys.stdin.isatty():
+        try:
+            input("\nPress Enter to close this terminal…")
+        except (EOFError, OSError):
+            pass
+    return result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

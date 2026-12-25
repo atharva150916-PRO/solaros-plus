@@ -1,0 +1,51 @@
+SolarOS+ 0.2.1 fixes — install with SolarOS+ Updater
+=================================================
+
+For an installed SolarOS+ 0.2.0 system, on AMD64 or ARM64.
+These are desktop update packages, not bootable ISO images. Your installed
+apps, personal files and partitions are retained. No ISO download is needed.
+
+1. Extract this ZIP into a normal folder. Keep both .deb files and their
+   matching .deb.sha256 files together.
+2. Open Settings > Updates > SolarOS Updater. Choose
+   "Install a local SolarOS+ package…" and select:
+       solaros-desktop_0.2.0+updater1_all.deb
+   Confirm the trusted package and enter your administrator password.
+   Wait for the success message. This compatibility bridge lets the updater
+   download missing dependencies; it adds no new hard dependencies itself.
+3. Close the Updater window and open it again. Use the same local-package
+   button to select:
+       solaros-desktop_0.2.1_all.deb
+   Leave it open while it refreshes signed APT indexes, downloads required
+   Debian dependencies, verifies the plan and installs the package.
+4. After success, save your work and restart. SolarOS+ should report 0.2.1.
+
+The updater automatically finds each companion checksum in the same folder.
+If prompted, select the .deb.sha256 file matching the chosen .deb exactly.
+An internet connection and working configured Debian repositories are
+required for step 3. Existing third-party NTP providers are preserved.
+
+Included fixes
+--------------
+* Parse Trixie APT simulation architecture markers inside parentheses,
+  including trailing whitespace, for AMD64 and ARM64 update plans.
+* Require systemd-timesyncd, or retain an installed time-daemon alternative.
+  Start an enabled time-sync provider; preserve service masks and deliberate
+  disablement. Future image builds enable timesyncd by default.
+* Resolve the actual local hostname through /etc/hosts. For a machine named
+  SolarOSPlus, this adds SolarOSPlus to the 127.0.1.1 entry without removing
+  unrelated aliases, localhost or IPv6 entries.
+* Let the desktop updater download dependencies from signed APT repositories
+  before installation, while refusing removals, downgrades or a changed plan.
+
+If the clock is already years out of date, correct Date & Time before step 3:
+TLS and signed repository date checks can prevent downloading a previously
+missing time-sync package. Once installed and network-connected, the enabled
+time-sync service handles future clock synchronization. Starting the service
+does not itself guarantee that synchronization has completed.
+
+This delivery uses the local-package button. No public automatic SolarOS+
+release channel has been configured. Obtain both package and checksum from
+this release's trusted delivery folder; a checksum checks integrity, not
+publisher identity. Older 0.1.x systems should use the separate 0.2.1 upgrade
+installer rather than this 0.2.0-specific bridge procedure.
